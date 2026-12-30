@@ -1,0 +1,84 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.2.1
+      - name: Criar os arquivos do mod
+        run: |
+          mkdir -p src/main/java/gmod src/main/resources
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  maven { url = 'https://maven.fabricmc.net/' }
+                  gradlePluginPortal()
+              }
+          }
+          rootProject.name = 'gtoggle'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'fabric-loom' version '1.14-SNAPSHOT' }
+          version = '0.1'
+          dependencies {
+              minecraft 'com.mojang:minecraft:1.21.11'
+              mappings 'net.fabricmc:yarn:1.21.11+build.4:v2'
+              modImplementation 'net.fabricmc:fabric-loader:0.19.2'
+              modImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.1+1.21.11'
+          }
+          tasks.withType(JavaCompile).configureEach { options.release = 21 }
+          EOF
+          echo 'org.gradle.jvmargs=-Xmx2G' > gradle.properties
+          cat > src/main/resources/fabric.mod.json <<'EOF'
+          {
+            "schemaVersion": 1,
+            "id": "gtoggle",
+            "version": "0.1",
+            "name": "G Toggle",
+            "environment": "client",
+            "entrypoints": { "client": ["gmod.GToggle"] },
+            "depends": { "minecraft": "1.21.11", "fabric-api": "*" }
+          }
+          EOF
+          cat > src/main/java/gmod/GToggle.java <<'EOF'
+          package gmod;
+
+          import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+          import net.minecraft.client.option.KeyBinding;
+          import net.minecraft.client.util.InputUtil;
+          import net.minecraft.text.Text;
+          import net.minecraft.util.Identifier;
+          import org.lwjgl.glfw.GLFW;
+
+          public class GToggle implements ClientModInitializer {
+              private boolean off = false;
+
+              @Override
+              public void onInitializeClient() {
+                  KeyBinding key = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                          "Ligar/desligar (G)", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G,
+                          KeyBinding.Category.create(Identifier.of("gtoggle", "geral"))));
+                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                      while (key.wasPressed()) {
+                          off = !off;
+                          if (client.player != null) {
+                              client.player.sendMessage(Text.literal(off ? "G: OFF" : "G: ON"), true);
+                          }
+                      }
+                  });
+              }
+          }
+          EOF
+      - run: gradle build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gtoggle
+          path: build/libs/*.jar
